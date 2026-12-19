@@ -1,8 +1,6 @@
 # StatusNest
 
-StatusNest is a backend uptime monitoring service built with FastAPI, MySQL, Redis, Celery, and Docker.
-
-It allows users to create website monitors, automatically check their availability, store historical results, detect outages, and track incidents.
+StatusNest is a FastAPI uptime-monitoring service with scheduled website checks, response-time history, and incident tracking. It uses MySQL for persistence and Redis with Celery for background scheduling and checks.
 
 **Current version:** `v0.1.0` — Backend MVP
 
@@ -194,15 +192,16 @@ Never commit your real `.env` file.
 
 ## Tests
 
-Create a virtual environment and install the development dependencies:
+Create and activate a virtual environment, then install the project and development dependencies:
 
 ```bash
+python -m venv .venv
+source .venv/bin/activate
 python -m pip install -r requirements.txt -r requirements-dev.txt
-pytest
+pytest -v
 ```
 
-The tests use in-memory SQLite for incident and authorization behavior and do not require
-MySQL or Redis.
+Tests cover URL safety, monitor ownership, incident authorization, and incident lifecycle behavior. They use in-memory SQLite and do not require MySQL or Redis.
 
 ## Running with Docker
 
@@ -253,36 +252,6 @@ Create a new migration after changing database models:
 ```bash
 docker compose exec api alembic revision --autogenerate -m "migration description"
 ```
-
-## Tests
-
-Activate the local virtual environment:
-
-```bash
-source .venv/bin/activate
-```
-
-Install development dependencies:
-
-```bash
-python -m pip install -r requirements-dev.txt
-```
-
-Run all tests:
-
-```bash
-pytest -v
-```
-
-The current backend MVP includes automated tests for:
-
-- SSRF protection
-- Local and private address blocking
-- Unsafe URL formats
-- Public URL validation
-- Incident authorization
-- Monitor owner access
-- Incident lifecycle behavior
 
 ## Main API Capabilities
 
