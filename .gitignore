@@ -9,3 +9,4 @@ celerybeat-schedule*
 *.pyo
 *.pyd
 .DS_Store
+.venv/
