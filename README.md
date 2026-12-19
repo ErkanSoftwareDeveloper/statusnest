@@ -192,6 +192,18 @@ python -c "import secrets; print(secrets.token_urlsafe(64))"
 
 Never commit your real `.env` file.
 
+## Tests
+
+Create a virtual environment and install the development dependencies:
+
+```bash
+python -m pip install -r requirements.txt -r requirements-dev.txt
+pytest
+```
+
+The tests use in-memory SQLite for incident and authorization behavior and do not require
+MySQL or Redis.
+
 ## Running with Docker
 
 Build and start the application:

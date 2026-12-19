@@ -1,6 +1,8 @@
 import pytest
+import socket
 
 from app.services.url_security import UnsafeURL, validate_public_url
+from app.services import url_security
 
 
 @pytest.mark.asyncio
@@ -35,5 +37,17 @@ async def test_blocks_unsafe_url_formats(url):
 
 
 @pytest.mark.asyncio
-async def test_allows_public_url():
+async def test_allows_public_url(monkeypatch):
+    def mock_getaddrinfo(host, port, **kwargs):
+        return [
+            (
+                socket.AF_INET,
+                socket.SOCK_STREAM,
+                socket.IPPROTO_TCP,
+                "",
+                ("93.184.216.34", port),
+            )
+        ]
+
+    monkeypatch.setattr(url_security.socket, "getaddrinfo", mock_getaddrinfo)
     await validate_public_url("https://example.com")
