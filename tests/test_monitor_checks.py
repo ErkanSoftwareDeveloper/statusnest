@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
+import pytest_asyncio
 from fastapi import HTTPException
 from sqlalchemy import create_engine, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
@@ -64,18 +65,13 @@ def test_worker_discards_outdated_result(database, monkeypatch, changes):
 
 
 @pytest.mark.asyncio
-async def test_manual_check_reports_conflict_on_url_change(database, monkeypatch):
+async def test_manual_check_reports_conflict_on_url_change(database, api_session, monkeypatch):
     check = change_monitor_during_check(database, url=URL.lower())
     monkeypatch.setattr(monitors, "check_url", check)
-    engine = create_async_engine(database.url.set(drivername="sqlite+aiosqlite"))
-    try:
-        async with AsyncSession(engine) as session:
-            with pytest.raises(HTTPException) as error:
-                await monitors.check_monitor(1, SimpleNamespace(id=1), session)
-            assert error.value.status_code == 409
-        assert_no_observations(database)
-    finally:
-        await engine.dispose()
+    with pytest.raises(HTTPException) as error:
+        await monitors.check_monitor(1, SimpleNamespace(id=1), api_session)
+    assert error.value.status_code == 409
+    assert_no_observations(database)
 
 
 def test_worker_groups_failures_then_closes_incident(database, monkeypatch):
@@ -98,3 +94,36 @@ def test_worker_groups_failures_then_closes_incident(database, monkeypatch):
         assert [row.status_code for row in checks] == [503, 503, 200]
         assert incident.started_at == checks[0].checked_at
         assert incident.resolved_at == checks[2].checked_at
+
+
+@pytest_asyncio.fixture
+async def api_session(database):
+    engine = create_async_engine(database.url.set(drivername="sqlite+aiosqlite"))
+    try:
+        async with AsyncSession(engine) as session:
+            yield session
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_stats_count_each_success(api_session):
+    user = SimpleNamespace(id=1)
+    empty = await monitors.get_monitor_stats(1, user, api_session)
+    assert empty["total_checks"] == empty["uptime"] == 0
+
+    for code in (200, 503, 204):
+        api_session.add(
+            CheckResult(
+                monitor_id=1,
+                status_code=code,
+                is_up=code < 400,
+                response_time_ms=12,
+            )
+        )
+    await api_session.commit()
+
+    stats = await monitors.get_monitor_stats(1, user, api_session)
+    assert stats["total_checks"] == 3
+    assert stats["uptime"] == 66.67
+    assert stats["average_response_time_ms"] == 12
