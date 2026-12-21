@@ -1,26 +1,18 @@
-from fastapi import APIRouter, Depends, status
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
-
-from app.models.check_result import CheckResult
-from app.schemas.check_result import CheckResultResponse
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.db.session import get_db
+from app.models.check_result import CheckResult
+from app.models.incident import Incident
 from app.models.monitor import Monitor
 from app.models.user import User
-from app.schemas.monitor import MonitorCreate, MonitorResponse
-from fastapi import HTTPException
-from app.schemas.monitor import (
-    MonitorCreate,
-    MonitorResponse,
-    MonitorUpdate,
-)
-from app.models.check_result import CheckResult
+from app.schemas.check_result import CheckResultResponse
+from app.schemas.monitor import MonitorCreate, MonitorResponse, MonitorUpdate
 from app.services.checker import check_url
-from app.services.incidents import save_check_and_incident
-from app.models.incident import Incident
+from app.services.incidents import MonitorURLChanged, save_check_and_incident
+
 router = APIRouter(
     prefix="/monitors",
     tags=["monitors"],
@@ -190,12 +182,15 @@ async def check_monitor(
 
     check_data = await check_url(url)
 
-    check_result = await save_check_and_incident(
-        db,
-        monitor_id,
-        check_data,
-        user_id=user_id,
-    )
+    try:
+        check_result = await save_check_and_incident(
+            db, monitor_id, check_data, checked_url=url, user_id=user_id
+        )
+    except MonitorURLChanged as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Monitor URL changed during the check. Retry with the current URL.",
+        ) from exc
 
     if check_result is None:
         raise HTTPException(
