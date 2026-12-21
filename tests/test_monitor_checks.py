@@ -1,0 +1,100 @@
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import create_engine, select, update
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.orm import Session
+
+from app.api import monitors
+from app.db.base import Base
+from app.models.check_result import CheckResult
+from app.models.incident import Incident
+from app.models.monitor import Monitor
+from app.models.user import User
+
+URL = "https://example.com/Health"
+
+
+@pytest.fixture
+def database(tmp_path, monkeypatch):
+    path = tmp_path / "checks.db"
+    engine = create_engine(f"sqlite:///{path}")
+    monkeypatch.setenv("DATABASE_SYNC_URL", str(engine.url))
+    monkeypatch.setenv("CELERY_BROKER_URL", "memory://")
+    try:
+        Base.metadata.create_all(engine)
+        with Session(engine) as db, db.begin():
+            db.add(User(id=1, email="monitor@example.com", password_hash="unused"))
+            db.flush()
+            db.add(Monitor(id=1, name="Test", url=URL, user_id=1))
+        yield engine
+    finally:
+        engine.dispose()
+
+
+def change_monitor_during_check(engine, **changes):
+    async def check(url):
+        assert url == URL
+        with engine.begin() as conn:
+            conn.execute(update(Monitor).where(Monitor.id == 1).values(**changes))
+        return {"status_code": 503, "is_up": False, "response_time_ms": 10}
+
+    return check
+
+
+def assert_no_observations(engine):
+    with Session(engine) as db:
+        assert db.scalar(select(CheckResult)) is None
+        assert db.scalar(select(Incident)) is None
+
+
+@pytest.mark.parametrize("changes", [{"url": URL.lower()}, {"is_active": False}])
+def test_worker_discards_outdated_result(database, monkeypatch, changes):
+    from app import tasks
+
+    check = change_monitor_during_check(database, **changes)
+    monkeypatch.setattr(tasks, "check_url", check)
+    tasks.check_monitor_task(1)
+    with Session(database) as db:
+        monitor = db.get(Monitor, 1)
+        for field, value in changes.items():
+            assert getattr(monitor, field) == value
+    assert_no_observations(database)
+
+
+@pytest.mark.asyncio
+async def test_manual_check_reports_conflict_on_url_change(database, monkeypatch):
+    check = change_monitor_during_check(database, url=URL.lower())
+    monkeypatch.setattr(monitors, "check_url", check)
+    engine = create_async_engine(database.url.set(drivername="sqlite+aiosqlite"))
+    try:
+        async with AsyncSession(engine) as session:
+            with pytest.raises(HTTPException) as error:
+                await monitors.check_monitor(1, SimpleNamespace(id=1), session)
+            assert error.value.status_code == 409
+        assert_no_observations(database)
+    finally:
+        await engine.dispose()
+
+
+def test_worker_groups_failures_then_closes_incident(database, monkeypatch):
+    from app import tasks
+
+    statuses = iter([503, 503, 200])
+
+    async def check(url):
+        assert url == URL
+        code = next(statuses)
+        return {"status_code": code, "is_up": code == 200, "response_time_ms": 10}
+
+    monkeypatch.setattr(tasks, "check_url", check)
+    for _ in range(3):
+        tasks.check_monitor_task(1)
+
+    with Session(database) as db:
+        incident = db.scalars(select(Incident)).one()
+        checks = db.scalars(select(CheckResult).order_by(CheckResult.id)).all()
+        assert [row.status_code for row in checks] == [503, 503, 200]
+        assert incident.started_at == checks[0].checked_at
+        assert incident.resolved_at == checks[2].checked_at

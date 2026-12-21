@@ -1,15 +1,13 @@
 import asyncio
 import os
-from datetime import datetime, timezone
 
 from celery.utils.log import get_task_logger
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import sessionmaker
 
-from app.models.check_result import CheckResult
-from app.models.incident import Incident
 from app.models.monitor import Monitor
 from app.services.checker import check_url
+from app.services.incidents import MonitorURLChanged, record_check
 from app.worker import celery_app
 
 
@@ -87,51 +85,11 @@ def _check_monitor(monitor_id: int):
         # HTTP
         check_data = asyncio.run(check_url(url))
 
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
-
-        # Check
-        with WorkerSession.begin() as db:
-            monitor = db.execute(
-                select(Monitor)
-                .where(
-                    Monitor.id == monitor_id,
-                    Monitor.is_active.is_(True),
-                )
-                .with_for_update()
-            ).scalar_one_or_none()
-
-            if monitor is None:
-                return
-
-            check_result = CheckResult(
-                monitor_id=monitor.id,
-                status_code=check_data["status_code"],
-                response_time_ms=check_data["response_time_ms"],
-                is_up=check_data["is_up"],
-                checked_at=now,
-            )
-
-            db.add(check_result)
-
-            open_incident = db.execute(
-                select(Incident).where(
-                    Incident.monitor_id == monitor.id,
-                    Incident.resolved_at.is_(None),
-                )
-            ).scalar_one_or_none()
-
-            # DOWN
-            if not check_data["is_up"] and open_incident is None:
-                db.add(
-                    Incident(
-                        monitor_id=monitor.id,
-                        started_at=now,
-                    )
-                )
-
-            # UP
-            elif check_data["is_up"] and open_incident is not None:
-                open_incident.resolved_at = now
+        try:
+            with WorkerSession.begin() as db:
+                record_check(db, monitor_id, url, check_data, require_active=True)
+        except MonitorURLChanged:
+            logger.info("Discarded check after URL change for monitor %s", monitor_id)
 
     finally:
         engine.dispose()

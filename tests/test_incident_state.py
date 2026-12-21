@@ -59,6 +59,7 @@ async def test_incident_opens_stays_open_and_resolves():
                     "response_time_ms": 25,
                     "is_up": False,
                 },
+                checked_url=monitor.url,
                 user_id=user_id,
             )
 
@@ -82,6 +83,7 @@ async def test_incident_opens_stays_open_and_resolves():
                     "response_time_ms": 30,
                     "is_up": False,
                 },
+                checked_url=monitor.url,
                 user_id=user_id,
             )
 
@@ -105,6 +107,7 @@ async def test_incident_opens_stays_open_and_resolves():
                     "response_time_ms": 40,
                     "is_up": True,
                 },
+                checked_url=monitor.url,
                 user_id=user_id,
             )
 
