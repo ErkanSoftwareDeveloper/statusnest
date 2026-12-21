@@ -1,10 +1,10 @@
+import os
 from logging.config import fileConfig
 
 from app.db.base import Base
 from app.models.user import User
 
-from sqlalchemy import engine_from_config
-from sqlalchemy import pool
+from sqlalchemy import create_engine, pool
 
 from alembic import context
 
@@ -45,7 +45,7 @@ def run_migrations_offline() -> None:
     script output.
 
     """
-    url = config.get_main_option("sqlalchemy.url")
+    url = os.environ["DATABASE_SYNC_URL"]
 
     context.configure(
         url=url,
@@ -65,9 +65,8 @@ def run_migrations_online() -> None:
     and associate a connection with the context.
 
     """
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
+    connectable = create_engine(
+        os.environ["DATABASE_SYNC_URL"],
         poolclass=pool.NullPool,
     )
 

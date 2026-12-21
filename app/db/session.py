@@ -1,15 +1,12 @@
+import os
+
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
 
-DATABASE_URL = "mysql+asyncmy://statusnest:statusnest@db:3306/statusnest"
-
-engine = create_async_engine(
-    DATABASE_URL,
-    echo=True,
-)
+engine = create_async_engine(os.environ["DATABASE_URL"])
 
 SessionLocal = async_sessionmaker(
     bind=engine,
