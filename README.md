@@ -1,353 +1,83 @@
 # StatusNest
 
-StatusNest is a backend uptime monitoring service built with FastAPI, MySQL, Redis, Celery, and Docker.
+StatusNest checks websites every five minutes and groups consecutive failures into a single incident. When the next check succeeds, the worker closes the incident and keeps the full check history.
 
-It allows users to create website monitors, automatically check their availability, store historical results, detect outages, and track incidents.
+**v0.1.0** · Backend MVP · [MIT license](LICENSE)
 
-**Current version:** `v0.1.0` — Backend MVP
+## Run locally
 
-## Features
+Install Docker with Compose. Copy [.env.example](.env.example) to `.env` and fill in the values below. The MySQL container also needs the four `MYSQL_*` entries shown here.
 
-- User registration and login
-- JWT authentication
-- User-specific monitor management
-- Create, update, list, and delete monitors
-- Manual website checks
-- Automatic scheduled checks with Celery Beat
-- Background processing with Celery workers
-- Redis message broker
-- MySQL persistence
-- Check history
-- Monitor statistics
-- Automatic incident detection
-- Automatic incident recovery
-- Incident history
-- Authorization between users
-- SSRF protection for monitored URLs
-- Environment-based secret management
-- Automated tests with pytest
-
-## Tech Stack
-
-- Python
-- FastAPI
-- SQLAlchemy
-- MySQL 8
-- Alembic
-- Redis
-- Celery
-- Celery Beat
-- HTTPX
-- JWT / PyJWT
-- Docker
-- Docker Compose
-- Pytest
-
-## Architecture
-
-```text
-                    ┌──────────────┐
-                    │   FastAPI    │
-                    │     API      │
-                    └──────┬───────┘
-                           │
-                           ▼
-                    ┌──────────────┐
-                    │    MySQL     │
-                    └──────────────┘
-
-                           ▲
-                           │
-                    ┌──────┴───────┐
-                    │ Celery Worker│
-                    └──────▲───────┘
-                           │
-                    ┌──────┴───────┐
-                    │    Redis     │
-                    └──────▲───────┘
-                           │
-                    ┌──────┴───────┐
-                    │ Celery Beat  │
-                    └──────────────┘
-```
-
-Celery Beat periodically schedules active monitors.
-
-Celery workers perform website checks and save the results to MySQL. If a website becomes unavailable, StatusNest opens an incident. When the website becomes available again, the incident is automatically resolved.
-
-## Monitor Lifecycle
-
-```text
-Website UP
-    │
-    ▼
-Check result stored
-    │
-    ▼
-Website DOWN
-    │
-    ▼
-Incident opened
-    │
-    ▼
-Website still DOWN
-    │
-    ▼
-Existing incident remains open
-    │
-    ▼
-Website UP again
-    │
-    ▼
-Incident resolved
-```
-
-## Security
-
-StatusNest includes several backend security protections.
-
-### Authentication
-
-Protected endpoints require a JWT access token.
-
-JWT secrets are loaded from environment variables and are not stored directly in the source code.
-
-### Authorization
-
-Users can only access their own monitors and incident history.
-
-Requests for another user's resources return `404`.
-
-### SSRF Protection
-
-Monitor URLs are validated before requests are made.
-
-The application blocks targets such as:
-
-- `localhost`
-- `127.0.0.1`
-- Private network addresses
-- Link-local addresses
-- Cloud metadata addresses
-- IPv6 loopback addresses
-- URLs containing credentials
-- Non-HTTP/HTTPS schemes
-
-Redirect following is disabled during monitor checks.
-
-## Project Structure
-
-```text
-statusnest/
-├── alembic/
-├── app/
-│   ├── api/
-│   ├── core/
-│   ├── db/
-│   ├── models/
-│   ├── services/
-│   ├── main.py
-│   ├── tasks.py
-│   └── worker.py
-├── tests/
-├── .env.example
-├── docker-compose.yml
-├── Dockerfile
-├── pytest.ini
-├── requirements.txt
-└── requirements-dev.txt
-```
-
-## Environment Variables
-
-Copy the example environment file:
-
-```bash
-cp .env.example .env
-```
-
-Then configure the values inside `.env`.
-
-Example:
-
-```env
-JWT_SECRET_KEY=replace-with-a-long-random-secret
-
-MYSQL_ROOT_PASSWORD=replace-with-root-password
+```dotenv
+JWT_SECRET_KEY=replace_with_generated_key
+MYSQL_ROOT_PASSWORD=replace_with_root_password
 MYSQL_DATABASE=statusnest
 MYSQL_USER=statusnest
-MYSQL_PASSWORD=replace-with-db-password
-
-DATABASE_URL=mysql+asyncmy://statusnest:replace-with-db-password@db:3306/statusnest
-DATABASE_SYNC_URL=mysql+pymysql://statusnest:replace-with-db-password@db:3306/statusnest
-
+MYSQL_PASSWORD=replace_with_app_password
+DATABASE_URL=mysql+asyncmy://statusnest:replace_with_app_password@db:3306/statusnest
+DATABASE_SYNC_URL=mysql+pymysql://statusnest:replace_with_app_password@db:3306/statusnest
 CELERY_BROKER_URL=redis://redis:6379/0
 ```
 
-Generate a secure JWT secret with:
-
-```bash
-python -c "import secrets; print(secrets.token_urlsafe(64))"
-```
-
-Never commit your real `.env` file.
-
-## Tests
-
-Create a virtual environment and install the development dependencies:
-
-```bash
-python -m pip install -r requirements.txt -r requirements-dev.txt
-pytest
-```
-
-The tests use in-memory SQLite for incident and authorization behavior and do not require
-MySQL or Redis.
-
-## Running with Docker
-
-Build and start the application:
+Use the same application password in both database URLs and `MYSQL_PASSWORD`. Generate separate values for the signing key and passwords, for example with `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`. Keep `.env` out of Git.
 
 ```bash
 docker compose up --build -d
-```
-
-Check the running services:
-
-```bash
 docker compose ps
 ```
 
-The following services should be running:
-
-```text
-api
-worker
-beat
-db
-redis
-```
-
-The API is available at:
-
-```text
-http://localhost:8000
-```
-
-Swagger documentation:
-
-```text
-http://localhost:8000/docs
-```
-
-## Database Migrations
-
-Run Alembic migrations with:
+Once MySQL is ready, apply the migrations and check both the API and database connection.
 
 ```bash
 docker compose exec api alembic upgrade head
+curl http://localhost:8000/health
+curl http://localhost:8000/health/db
 ```
 
-Create a new migration after changing database models:
+## Try a monitor
 
-```bash
-docker compose exec api alembic revision --autogenerate -m "migration description"
+1. Open the [API docs](http://localhost:8000/docs). Create an account at `POST /auth/register` and sign in at `POST /auth/login`.
+2. Authenticate with the returned bearer token. Send the JSON below to `POST /monitors`.
+3. Use the returned ID in `POST /monitors/{monitor_id}/check` to run a check immediately.
+
+```json
+{
+  "name": "Example",
+  "url": "https://example.com/"
+}
 ```
+
+| Request | Result |
+| --- | --- |
+| `GET /monitors` | Monitors belonging to the signed-in user |
+| `GET /monitors/{monitor_id}/checks` | Individual check results |
+| `GET /monitors/{monitor_id}/stats` | Availability and response statistics |
+| `GET /monitors/{monitor_id}/incidents` | Open and resolved incidents |
+
+## How scheduled checks work
+
+[Celery Beat](app/worker.py) queues a scheduling task through Redis every five minutes. The [worker](app/tasks.py) reads the active monitor IDs from MySQL and queues one task per monitor.
+
+Each task performs the HTTP request before locking the monitor row. This keeps the network wait outside the write transaction. The worker then saves the result and updates the incident in that transaction.
+
+| Check | Incident before the check | Action |
+| --- | --- | --- |
+| Failed | None open | Open an incident |
+| Failed | Open | Keep the same incident open |
+| Successful | Open | Record the recovery time |
+| Successful | None open | Save only the check result |
 
 ## Tests
 
-Activate the local virtual environment:
+In an activated Python virtual environment, run
 
 ```bash
-source .venv/bin/activate
+python -m pip install -r requirements.txt -r requirements-dev.txt
+python -m pytest -v
 ```
 
-Install development dependencies:
+The suite covers URL validation, monitor ownership and incident handling. It uses in-memory SQLite for database tests and runs without MySQL or Redis.
 
-```bash
-python -m pip install -r requirements-dev.txt
-```
+## Deployment limits
 
-Run all tests:
-
-```bash
-pytest -v
-```
-
-The current backend MVP includes automated tests for:
-
-- SSRF protection
-- Local and private address blocking
-- Unsafe URL formats
-- Public URL validation
-- Incident authorization
-- Monitor owner access
-- Incident lifecycle behavior
-
-## Main API Capabilities
-
-### Authentication
-
-```text
-Register
-Login
-Current user
-```
-
-### Monitors
-
-```text
-Create monitor
-List monitors
-Get monitor
-Update monitor
-Delete monitor
-Manual check
-Check history
-Statistics
-Incident history
-```
-
-### Background Monitoring
-
-Active monitors are periodically scheduled by Celery Beat and processed by Celery workers.
-
-## Development Status
-
-### v0.1.0 — Backend MVP
-
-Completed:
-
-- Core API
-- Authentication
-- Authorization
-- Monitor CRUD
-- Website checking
-- Scheduled monitoring
-- Check history
-- Statistics
-- Incident detection and recovery
-- Basic SSRF protection
-- Automated tests
-- Docker development environment
-- Environment-based configuration
-
-Future versions may include:
-
-- Email or webhook notifications
-- Rate limiting
-- More extensive integration tests
-- Improved observability and structured logging
-- Advanced SSRF protections
-- Production deployment hardening
-- Public status pages
-
-## Disclaimer
-
-StatusNest `v0.1.0` is a backend MVP and portfolio project.
-
-Additional security hardening and operational configuration should be completed before exposing the service to untrusted public traffic.
-
-## License
-
-This project is licensed under the MIT License. See the `LICENSE` file for details.
+This version is intended for local development. The [checker](app/services/checker.py) validates target URLs, disables redirects and counts HTTP 200–399 responses as available. Review outbound network restrictions, rate limits and secrets before exposing it to public traffic. The local Compose configuration publishes MySQL on port 3306.
