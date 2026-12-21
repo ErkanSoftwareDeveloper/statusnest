@@ -6,18 +6,7 @@ StatusNest checks websites every five minutes and groups consecutive failures in
 
 ## Run locally
 
-Install Docker with Compose. Copy [.env.example](.env.example) to `.env` and fill in the values below. The MySQL container also needs the four `MYSQL_*` entries shown here.
-
-```dotenv
-JWT_SECRET_KEY=replace_with_generated_key
-MYSQL_ROOT_PASSWORD=replace_with_root_password
-MYSQL_DATABASE=statusnest
-MYSQL_USER=statusnest
-MYSQL_PASSWORD=replace_with_app_password
-DATABASE_URL=mysql+asyncmy://statusnest:replace_with_app_password@db:3306/statusnest
-DATABASE_SYNC_URL=mysql+pymysql://statusnest:replace_with_app_password@db:3306/statusnest
-CELERY_BROKER_URL=redis://redis:6379/0
-```
+Install Docker with Compose. Copy [.env.example](.env.example) to `.env` and replace the placeholder values.
 
 Use the same application password in both database URLs and `MYSQL_PASSWORD`. Generate separate values for the signing key and passwords, for example with `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`. Keep `.env` out of Git.
 
@@ -71,10 +60,12 @@ Each task performs the HTTP request before locking the monitor row. This keeps t
 
 ## Tests
 
-In an activated Python virtual environment, run
+Create a virtual environment and run the test suite.
 
 ```bash
-python -m pip install -r requirements.txt -r requirements-dev.txt
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
 python -m pytest -v
 ```
 
