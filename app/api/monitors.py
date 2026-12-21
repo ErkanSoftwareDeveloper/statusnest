@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
@@ -139,7 +139,7 @@ async def delete_monitor(
         select(Monitor).where(
             Monitor.id == monitor_id,
             Monitor.user_id == current_user.id,
-        )
+        ).with_for_update()
     )
 
     monitor = result.scalar_one_or_none()
@@ -149,6 +149,20 @@ async def delete_monitor(
             status_code=404,
             detail="Monitor not found",
         )
+
+    # Use current reads after taking the same monitor lock as the check writer.
+    for model in (CheckResult, Incident):
+        history_id = await db.scalar(
+            select(model.id)
+            .where(model.monitor_id == monitor_id)
+            .limit(1)
+            .with_for_update()
+        )
+        if history_id is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Monitor has history. Disable it to stop scheduled checks.",
+            )
 
     await db.delete(monitor)
     await db.commit()
@@ -264,7 +278,7 @@ async def get_monitor_stats(
     result = await db.execute(
         select(
             func.count(CheckResult.id),
-            func.sum(CheckResult.is_up),
+            func.count(case((CheckResult.is_up.is_(True), 1))),
             func.avg(CheckResult.response_time_ms),
         ).where(
             CheckResult.monitor_id == monitor.id
@@ -272,8 +286,6 @@ async def get_monitor_stats(
     )
 
     total_checks, successful_checks, average_response_time = result.one()
-
-    successful_checks = successful_checks or 0
 
     uptime = (
         (successful_checks / total_checks) * 100

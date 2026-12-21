@@ -6,18 +6,7 @@ StatusNest checks websites every five minutes and groups consecutive failures in
 
 ## Run locally
 
-Install Docker with Compose. Copy [.env.example](.env.example) to `.env` and fill in the values below. The MySQL container also needs the four `MYSQL_*` entries shown here.
-
-```dotenv
-JWT_SECRET_KEY=replace_with_generated_key
-MYSQL_ROOT_PASSWORD=replace_with_root_password
-MYSQL_DATABASE=statusnest
-MYSQL_USER=statusnest
-MYSQL_PASSWORD=replace_with_app_password
-DATABASE_URL=mysql+asyncmy://statusnest:replace_with_app_password@db:3306/statusnest
-DATABASE_SYNC_URL=mysql+pymysql://statusnest:replace_with_app_password@db:3306/statusnest
-CELERY_BROKER_URL=redis://redis:6379/0
-```
+Install Docker with Compose. Copy [.env.example](.env.example) to `.env` and replace the placeholder values.
 
 Use the same application password in both database URLs and `MYSQL_PASSWORD`. Generate separate values for the signing key and passwords, for example with `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`. Keep `.env` out of Git.
 
@@ -54,11 +43,13 @@ curl http://localhost:8000/health/db
 | `GET /monitors/{monitor_id}/stats` | Availability and response statistics |
 | `GET /monitors/{monitor_id}/incidents` | Open and resolved incidents |
 
+You can delete a monitor until it has check or incident history. After that, deletion returns HTTP 409. Send `{"is_active": false}` to `PATCH /monitors/{monitor_id}` to stop scheduled checks and keep the history.
+
 ## How scheduled checks work
 
 [Celery Beat](app/worker.py) queues a scheduling task through Redis every five minutes. The [worker](app/tasks.py) reads the active monitor IDs from MySQL and queues one task per monitor.
 
-Each task performs the HTTP request before locking the monitor row. This keeps the network wait outside the write transaction. The worker then saves the result and updates the incident in that transaction.
+Each task performs the HTTP request before locking the monitor row. This keeps the network wait outside the write transaction. The worker then saves the result and updates the incident in that transaction. If the URL changed during the request, the worker discards the result. A manual check reports HTTP 409 in this case.
 
 | Check | Incident before the check | Action |
 | --- | --- | --- |
@@ -69,14 +60,16 @@ Each task performs the HTTP request before locking the monitor row. This keeps t
 
 ## Tests
 
-In an activated Python virtual environment, run
+Create a virtual environment and run the test suite.
 
 ```bash
-python -m pip install -r requirements.txt -r requirements-dev.txt
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
 python -m pytest -v
 ```
 
-The suite covers URL validation, monitor ownership and incident handling. It uses in-memory SQLite for database tests and runs without MySQL or Redis.
+The tests use SQLite and simulated HTTP responses. They cover URL validation, monitor ownership, uptime calculations, incident handling and edits during a check. They run without MySQL or Redis.
 
 ## Deployment limits
 
