@@ -15,6 +15,7 @@ services:
       - redis
     environment:
       DATABASE_URL: ${DATABASE_URL}
+      DATABASE_SYNC_URL: ${DATABASE_SYNC_URL}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
 
   db:
