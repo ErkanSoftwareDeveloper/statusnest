@@ -1,3 +1,4 @@
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -127,3 +128,30 @@ async def test_stats_count_each_success(api_session):
     assert stats["total_checks"] == 3
     assert stats["uptime"] == 66.67
     assert stats["average_response_time_ms"] == 12
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_incident", [False, True])
+async def test_delete_preserves_monitor_history(api_session, with_incident):
+    if with_incident:
+        row = Incident(monitor_id=1, started_at=datetime(2026, 1, 1))
+    else:
+        row = CheckResult(monitor_id=1, is_up=True, status_code=200, response_time_ms=12)
+    api_session.add(row)
+    await api_session.commit()
+
+    with pytest.raises(HTTPException) as error:
+        await monitors.delete_monitor(1, SimpleNamespace(id=1), api_session)
+    assert error.value.status_code == 409
+    assert await api_session.scalar(select(Monitor.id)) == 1
+    assert await api_session.scalar(select(type(row).monitor_id)) == 1
+
+
+@pytest.mark.asyncio
+async def test_only_owner_can_delete_unused_monitor(api_session):
+    with pytest.raises(HTTPException) as error:
+        await monitors.delete_monitor(1, SimpleNamespace(id=2), api_session)
+    assert error.value.status_code == 404
+
+    await monitors.delete_monitor(1, SimpleNamespace(id=1), api_session)
+    assert await api_session.scalar(select(Monitor.id)) is None

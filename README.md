@@ -54,11 +54,13 @@ curl http://localhost:8000/health/db
 | `GET /monitors/{monitor_id}/stats` | Availability and response statistics |
 | `GET /monitors/{monitor_id}/incidents` | Open and resolved incidents |
 
+You can delete a monitor until it has check or incident history. After that, deletion returns HTTP 409. Send `{"is_active": false}` to `PATCH /monitors/{monitor_id}` to stop scheduled checks and keep the history.
+
 ## How scheduled checks work
 
 [Celery Beat](app/worker.py) queues a scheduling task through Redis every five minutes. The [worker](app/tasks.py) reads the active monitor IDs from MySQL and queues one task per monitor.
 
-Each task performs the HTTP request before locking the monitor row. This keeps the network wait outside the write transaction. The worker then saves the result and updates the incident in that transaction.
+Each task performs the HTTP request before locking the monitor row. This keeps the network wait outside the write transaction. The worker then saves the result and updates the incident in that transaction. If the URL changed during the request, the worker discards the result. A manual check reports HTTP 409 in this case.
 
 | Check | Incident before the check | Action |
 | --- | --- | --- |
@@ -76,7 +78,7 @@ python -m pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest -v
 ```
 
-The suite covers URL validation, monitor ownership and incident handling. It uses in-memory SQLite for database tests and runs without MySQL or Redis.
+The tests use SQLite and simulated HTTP responses. They cover URL validation, monitor ownership, uptime calculations, incident handling and edits during a check. They run without MySQL or Redis.
 
 ## Deployment limits
 
