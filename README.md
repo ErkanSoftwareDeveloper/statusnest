@@ -73,6 +73,8 @@ python -m pytest -v
 
 The tests use SQLite and simulated HTTP responses. They cover URL validation, monitor ownership, uptime calculations, incident handling and edits during a check. They run without MySQL or Redis.
 
+Locking tests in [tests/test_mysql.py](tests/test_mysql.py) need a migrated database and are skipped unless `MYSQL_TEST_URL` is set. CI runs them against MySQL 8.4, checks that the migrations match the models and starts the Compose stack.
+
 ## Deployment limits
 
-This version is intended for local development. The [checker](app/services/checker.py) validates target addresses, disables redirects and counts HTTP 200–399 responses as available. Review outbound network restrictions, rate limits and secrets before exposing it to public traffic. The local Compose configuration publishes MySQL on port 3306.
+This version is intended for local development. The [checker](app/services/checker.py) validates target addresses, disables redirects and counts HTTP 200–399 responses as available. Review outbound network restrictions, rate limits and secrets before exposing it to public traffic. The local Compose configuration publishes MySQL on port 3306 of the loopback interface only.
