@@ -1,16 +1,18 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import (
     hash_password, create_access_token, verify_password,)
+from app.core.rate_limit import LoginLimiter
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.user import (UserCreate, TokenResponse, UserLogin,)
 
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+login_limiter = LoginLimiter()
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
@@ -59,8 +61,18 @@ async def register(
 @router.post("/login", response_model=TokenResponse)
 async def login(
     data: UserLogin,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ):
+    client = request.client.host if request.client else "unknown"
+    wait = login_limiter.acquire(client, data.email)
+    if wait:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed sign-in attempts. Try again later.",
+            headers={"Retry-After": str(wait)},
+        )
+
     result = await db.execute(
         select(User).where(User.email == data.email)
     )
@@ -79,6 +91,7 @@ async def login(
             detail="Invalid email or password",
         )
 
+    login_limiter.succeeded(client, data.email)
     access_token = create_access_token(user.id)
 
     return {
