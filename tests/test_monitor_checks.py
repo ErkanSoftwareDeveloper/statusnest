@@ -155,3 +155,23 @@ async def test_only_owner_can_delete_unused_monitor(api_session):
 
     await monitors.delete_monitor(1, SimpleNamespace(id=1), api_session)
     assert await api_session.scalar(select(Monitor.id)) is None
+
+
+def test_worker_reuses_one_engine(database, monkeypatch):
+    from app import tasks
+
+    created = []
+
+    def counting_create_engine(*args, **kwargs):
+        created.append(args)
+        return create_engine(*args, **kwargs)
+
+    async def check(url):
+        return {"status_code": 200, "is_up": True, "response_time_ms": 1}
+
+    monkeypatch.setattr(tasks, "create_engine", counting_create_engine)
+    monkeypatch.setattr(tasks, "check_url", check)
+    for _ in range(3):
+        tasks.check_monitor_task(1)
+
+    assert len(created) == 1
