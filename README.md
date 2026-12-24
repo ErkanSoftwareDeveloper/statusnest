@@ -4,6 +4,12 @@ StatusNest checks websites every five minutes and groups consecutive failures in
 
 **v0.1.0** · Backend MVP · [MIT license](LICENSE)
 
+## Accounts and sign-in
+
+New passwords need at least 12 characters, five different ones, and must not contain the name part of the email address. Existing accounts keep their passwords.
+
+After 5 failed sign-ins for one account from one address, or 20 from one address, `POST /auth/login` returns 429 with `Retry-After` for up to 15 minutes. Counters are held in the API process: they reset on restart and are not shared between several instances. Behind a reverse proxy, configure Uvicorn's `--forwarded-allow-ips` so clients are not all seen as the proxy.
+
 ## Run locally
 
 Install Docker with Compose. Copy [.env.example](.env.example) to `.env` and replace the placeholder values.
