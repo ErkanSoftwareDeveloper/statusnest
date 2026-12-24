@@ -39,7 +39,7 @@ curl http://localhost:8000/health/db
 | Request | Result |
 | --- | --- |
 | `GET /monitors` | Monitors belonging to the signed-in user |
-| `GET /monitors/{monitor_id}/checks` | Individual check results |
+| `GET /monitors/{monitor_id}/checks` | Check results, newest first. Page with `limit` (up to 1000, the default) and `offset` |
 | `GET /monitors/{monitor_id}/stats` | Availability and response statistics |
 | `GET /monitors/{monitor_id}/incidents` | Open and resolved incidents |
 
@@ -48,6 +48,8 @@ You can delete a monitor until it has check or incident history. After that, del
 ## How scheduled checks work
 
 [Celery Beat](app/worker.py) queues a scheduling task through Redis every five minutes. The [worker](app/tasks.py) reads the active monitor IDs from MySQL and queues one task per monitor.
+
+The [checker](app/services/checker.py) resolves the hostname once, rejects non-public addresses and connects to an address it has validated. It does not follow redirects and reads at most 1 MiB of a response.
 
 Each task performs the HTTP request before locking the monitor row. This keeps the network wait outside the write transaction. The worker then saves the result and updates the incident in that transaction. If the URL changed during the request, the worker discards the result. A manual check reports HTTP 409 in this case.
 
@@ -73,4 +75,4 @@ The tests use SQLite and simulated HTTP responses. They cover URL validation, mo
 
 ## Deployment limits
 
-This version is intended for local development. The [checker](app/services/checker.py) validates target URLs, disables redirects and counts HTTP 200–399 responses as available. Review outbound network restrictions, rate limits and secrets before exposing it to public traffic. The local Compose configuration publishes MySQL on port 3306.
+This version is intended for local development. The [checker](app/services/checker.py) validates target addresses, disables redirects and counts HTTP 200–399 responses as available. Review outbound network restrictions, rate limits and secrets before exposing it to public traffic. The local Compose configuration publishes MySQL on port 3306.
