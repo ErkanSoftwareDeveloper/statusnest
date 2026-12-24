@@ -8,7 +8,8 @@ class UnsafeURL(ValueError):
     pass
 
 
-async def validate_public_url(url: str) -> None:
+async def validate_public_url(url: str) -> list[str]:
+    """Return the host's addresses, rejecting any that are not public."""
     try:
         parsed = urlparse(url)
     except ValueError as exc:
@@ -38,7 +39,7 @@ async def validate_public_url(url: str) -> None:
 
     try:
         direct_ip = ipaddress.ip_address(hostname)
-        addresses = {direct_ip}
+        addresses = [direct_ip]
 
     except ValueError:
         try:
@@ -51,10 +52,11 @@ async def validate_public_url(url: str) -> None:
         except socket.gaierror as exc:
             raise UnsafeURL("Hostname could not be resolved") from exc
 
-        addresses = {
+        # Keep the resolver's order; callers try the addresses in turn.
+        addresses = list(dict.fromkeys(
             ipaddress.ip_address(info[4][0].split("%")[0])
             for info in address_info
-        }
+        ))
 
     if not addresses:
         raise UnsafeURL("Hostname resolved to no addresses")
@@ -64,3 +66,5 @@ async def validate_public_url(url: str) -> None:
             raise UnsafeURL(
                 f"Non-public address is not allowed: {address}"
             )
+
+    return [str(address) for address in addresses]
