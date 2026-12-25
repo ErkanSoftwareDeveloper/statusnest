@@ -1,0 +1,12 @@
+#!/bin/sh
+# Rejects subjects that do not follow Conventional Commits.
+subject=$(grep -v '^#' "$1" | sed '/^[[:space:]]*$/d' | head -n 1)
+case "$subject" in
+  "Merge "*|"Revert "*|"fixup! "*|"squash! "*|"amend! "*|"Initial commit") exit 0 ;;
+esac
+if ! printf '%s\n' "$subject" | grep -Eq '^(feat|fix|docs|refactor|perf|test|build|ci|style|chore|revert)(\([a-z0-9-]+\))?!?: [^ ]'; then
+  echo "commit-msg: expected 'type(scope): description', got: $subject" >&2; exit 1
+fi
+if [ "${#subject}" -gt 72 ]; then
+  echo "commit-msg: subject has ${#subject} characters (max 72)" >&2; exit 1
+fi
